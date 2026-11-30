@@ -1,5 +1,7 @@
 # Fase 12.0 — Alertas locais de preços: auditoria e proposta
 
+**Atualização:** o proprietário autorizou expressamente a implementação conjunta na Fase 12.1. [Implementação, contratos e validação local](PHASE-12-1-LOCAL-ALERTS.md). O diagnóstico abaixo é o registro histórico anterior à autorização.
+
 29/11/2026, America/Sao_Paulo. Base auditada: `80b57649b1e787b063b5e871dfdc0787fcc54bc4`, branch `feature/android-preview-splash`. PR #8 aberto/em rascunho e sem merge na entrega anterior; estado conferido novamente nesta etapa. **B. NOVA MIGRAÇÃO NECESSÁRIA — AGUARDANDO AUTORIZAÇÃO.**
 
 Não foram implementados alertas, tela de alertas, avaliador, migração v7 ou backup v3. O pedido autoriza a auditoria e exige autorização específica antes de novo armazenamento. Esta entrega documenta a alteração mínima coordenada proposta; código de produção, SQLite v6, backup v2 e versionCode 6 permanecem inalterados. A APK instalada v6 continua sem as Fases 9–11. Nenhum catálogo do proprietário foi aberto.

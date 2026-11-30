@@ -1,6 +1,8 @@
 # Wish
 
-**Fase 11.1 — Histórico de preços:** SQLite v6 aditivo, eventos transacionais e backup v2 completo com leitura/restauração v1 e confirmação adicional. [Contrato, testes, limites e checklist Android isolado](docs/PHASE-11-1-PRICE-HISTORY.md). Sem backfill, pesquisas externas ou APK nova. **Não abrir o catálogo real por Expo Go para testar esta migração; validação física v5→v6 pendente.**
+**Fase 12.1 — Alertas locais:** alvo explícito independente do preço desejado, ofertas/referência opt-in, condições e frete separados, reconhecimento persistente. SQLite v7/backup v3, com leitores v1/v2. [Contrato, testes, capturas e checklist Android isolado](docs/PHASE-12-1-LOCAL-ALERTS.md). Sem monitoramento externo, push ou nova APK. **Migração e backup Android físicos pendentes; não abrir catálogo real via Expo Go.**
+
+**Fase 11.1 — Histórico de preços:** SQLite v6 aditivo, eventos transacionais e backup v2 completo com leitura/restauração v1 e confirmação adicional. [Contrato, testes, limites e checklist Android isolado](docs/PHASE-11-1-PRICE-HISTORY.md). Sem backfill, pesquisas externas ou APK nova. **Não abrir o catálogo real por Expo Go para testar esta migração; validação física v5→v6→v7 pendente.**
 
 **Fase 10.0 — Onde comprar:** ofertas manuais e por link, classificação de preços salvos e condições separadas. [Implementação, testes e limites](docs/PHASE-10-0-WHERE-TO-BUY.md). Sem comparação automática de mercado. **APK v7 adiada por decisão do proprietário; versionCode permanece 6.**
 
@@ -20,16 +22,18 @@ Aplicativo pessoal de lista de desejos com React Native, Expo SDK 58, TypeScript
 | Fase 10.0 — Onde comprar | Implementada e validada localmente; 508 testes Node/runtime e 18 suítes web aprovados. Android físico pendente. |
 | Fase 11.0 — plano de histórico | Alternativa B aprovada; diagnóstico histórico preservado em `docs/PHASE-11-0-PRICE-HISTORY-PLAN.md`. |
 | Fase 11.1 — histórico persistente | Implementado e validado localmente; SQLite v6/backup v2. Testes físicos da migração e backup continuam pendentes. |
+| Fase 12.0 — auditoria de alertas | Diagnóstico preservado; migração/backup autorizados expressamente na Fase 12.1. |
+| Fase 12.1 — alertas locais | SQLite v7/backup v3 implementados e validados localmente; 625 testes Node/runtime e 20 suítes web. Validação física pendente. |
 | APK v7 | Preparação documental da Fase 9.1 preservada; compilação **adiada pelo proprietário**. Sem mudança de versionCode 6. |
 | Correção emergencial | Nenhuma identificada no retorno físico informado. |
 | Gateway / SerpApi | Experimentos preservados, **NO-GO** para implantação; integração suspensa. |
 | Supabase / PR #5 | Separado e adiado; sem integração nesta fase. |
 | Migração histórica SQLite v4→v5 | Continua sem validação física registrada. |
-| Próxima fase, nova build ou merge | **Aguardar autorização explícita** após a entrega da Fase 11.1; Fase 12.0 não iniciada. |
+| Próxima fase, nova build ou merge | **Aguardar autorização explícita** após a entrega da Fase 12.1; próxima fase não iniciada. |
 
 ## Executar no Android com Expo Go
 
-**Atenção nesta branch:** a inicialização agora migra v5→v6 após snapshots verificados. Não usar o Expo Go com catálogo real do proprietário nesta fase; testar apenas em perfil/emulador isolado com dados sintéticos, mediante autorização. A APK v6 já aprovada continua em SQLite v5; não confundir seu número com a versão do banco no código atual.
+**Atenção nesta branch:** a inicialização agora migra v5→v6→v7 após snapshots verificados. Não usar o Expo Go com catálogo real do proprietário nesta fase; testar apenas em perfil/emulador isolado com dados sintéticos, mediante autorização. A APK v6 já aprovada continua em SQLite v5; não confundir seu número com a versão do banco no código atual.
 
 Recomendado: Node.js 24 LTS, npm, Git e Expo Go Android compatível com **SDK 58**. Não precisa de Android Studio, APK próprio ou login no Wish.
 
@@ -42,7 +46,7 @@ npm ci
 npm start -- --go
 ```
 
-Esta é a branch de revisão atual (PR #8). Não alterne para `main` ou branches anteriores com catálogo v5/v6 sem confirmar compatibilidade; esta fase não faz merge. Em uma cópia existente, preserve alterações locais, entre na pasta Wish e siga o guia antes de trocar de branch. Abra o QR Code no Expo Go, com celular e computador na mesma rede. Alternativa de conexão: `npm start -- --go --tunnel` (o túnel padrão desta CLI exige conta Expo). A CLI também aceita `--tunnel ngrok` como opção legada; sua disponibilidade depende da rede e do serviço.
+Esta é a branch de revisão atual (PR #8). Não alterne para `main` ou branches anteriores com catálogo v5/v6/v7 sem confirmar compatibilidade; esta fase não faz merge. Em uma cópia existente, preserve alterações locais, entre na pasta Wish e siga o guia antes de trocar de branch. Abra o QR Code no Expo Go, com celular e computador na mesma rede. Alternativa de conexão: `npm start -- --go --tunnel` (o túnel padrão desta CLI exige conta Expo). A CLI também aceita `--tunnel ngrok` como opção legada; sua disponibilidade depende da rede e do serviço.
 
 Consulte [o guia completo para Windows e Expo Go](docs/EXPO-GO-TESTING.md): instalação da versão compatível, atualização, rede, testes e limites de uso offline. O servidor do Codex Web não é o servidor do seu computador. A [APK preview v6](docs/PHASE-8-1-APK-V6-PREPARATION.md) foi concluída e aprovada fisicamente pelo proprietário; Supabase permanece adiado; o [PR #5](https://github.com/DanielSln/Wish/pull/5) permanece separado e não é necessário para testar.
 
@@ -67,7 +71,7 @@ Navegador: `npm run web`. O SQLite web é experimental e precisa de contexto seg
 `src/components/`: formulário, imagem e elementos visuais compartilhados.
 `src/app/products/`: rotas de cadastro, edição e detalhes.
 
-Banco wish.db no código atual, esquema v6 (v1: produtos/categorias; v2: app_settings para aparência; v4: personal_notes e offer_details, sem alterar notes antigo; v5: product_offers, aditiva e com backup prévio verificado; v6: price_series/price_events, snapshots verificados e sem backfill; v3 é reservado à branch separada do Supabase e recusado): produtos e categorias com IDs UUID, timestamps UTC ISO 8601 e deleted_at. Preços em centavos inteiros e NULL para preço desconhecido. Exclusões de produtos geram tombstones; o app não oferece restauração. Isso prepara um adaptador futuro para Supabase, mas NÃO implementa sincronização, contas ou transmissão de dados. Futuras migrações devem ser incrementais, preservar registros e atualizar a versão apenas dentro de uma transação concluída. Bancos de versões mais novas são recusados sem apagar dados. Não desinstale o app nem limpe seus dados se quiser manter o banco.
+Banco wish.db no código atual, esquema v7 (v1: produtos/categorias; v2: app_settings para aparência; v4: personal_notes e offer_details, sem alterar notes antigo; v5: product_offers, aditiva e com backup prévio verificado; v6: price_series/price_events, snapshots verificados e sem backfill; v7: price_alerts/price_alert_state e invalidação persistente, sem alertas retroativos; v3 é reservado à branch separada do Supabase e recusado): produtos e categorias com IDs UUID, timestamps UTC ISO 8601 e deleted_at. Preços em centavos inteiros e NULL para preço desconhecido. Exclusões de produtos geram tombstones; o app não oferece restauração. Isso prepara um adaptador futuro para Supabase, mas NÃO implementa sincronização, contas ou transmissão de dados. Futuras migrações devem ser incrementais, preservar registros e atualizar a versão apenas dentro de uma transação concluída. Bancos de versões mais novas são recusados sem apagar dados. Não desinstale o app nem limpe seus dados se quiser manter o banco.
 
 ## Fase 3 — Importação por link
 
