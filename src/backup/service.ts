@@ -78,13 +78,14 @@ export async function restoreFromStaged(db: Database, files: BackupFiles, open: 
         const schema = (await db.getFirstAsync<{
             user_version: number;
         }>('PRAGMA user_version'))?.user_version;
-        if (schema === 5 && checked.manifest.version === 2)
-            throw Error('Este backup requer o Wish com SQLite v6.');
-        if (schema === 6 && checked.manifest.version === 1) {
+        if ((schema??0) < checked.manifest.schemaVersion)
+            throw Error('Este backup requer uma versão mais recente do Wish.');
+        if ((schema??0) >= 6 && checked.manifest.version === 1) {
             if (!allowHistoryLoss)
                 throw Error('Confirme separadamente: o backup v1 não contém histórico e substituirá o histórico ativo.');
             checked.catalog = { ...checked.catalog, series: [], events: [] };
         }
+        if(schema===7){if(checked.manifest.version<3&&!allowHistoryLoss)throw Error('Confirme separadamente: backup v1/v2 substituirá alertas e reconhecimentos; uma cópia v3 será preservada.');checked.catalog={...checked.catalog,alerts:checked.catalog.alerts??[],alert_states:(checked.catalog.alert_states??[]).map(s=>({...s,pending:0,dirty:1,silent:1}))};}
         const before = await snapshotCatalog(db);
         op.progress?.('Criando cópia de segurança…');
         const safety = await safetyBackup(before, files, op);
@@ -95,7 +96,7 @@ export async function restoreFromStaged(db: Database, files: BackupFiles, open: 
         checkCancelled(op);
         op.progress?.('Restaurando catálogo…');
         try {
-            await files.journal.write({ version: before.series !== undefined ? 2 : 1, safety, before: await files.hash(new TextEncoder().encode(canonicalCatalog(before))), after: await files.hash(new TextEncoder().encode(canonicalCatalog(checked.catalog))) });
+            await files.journal.write({ version: before.alerts!==undefined?3:before.series !== undefined ? 2 : 1, safety, before: await files.hash(new TextEncoder().encode(canonicalCatalog(before))), after: await files.hash(new TextEncoder().encode(canonicalCatalog(checked.catalog))) });
             checkCancelled(op);
             await replaceCatalog(db, checked.catalog, op, () => { gate.update({ cancellable: false, message: 'Concluindo restauração…' }); });
             await assertCatalog(db, checked.catalog);

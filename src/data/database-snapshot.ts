@@ -23,7 +23,7 @@ export async function copyVerifiedDatabase(source: Database, driver: SnapshotDri
         }>('PRAGMA user_version');
         if (checks.length !== 1 || Object.values(checks[0])[0] !== 'ok' || copiedVersion?.user_version !== version?.user_version)
             throw new Error('Não foi possível verificar a cópia do banco.');
-        for (const table of ['products', 'categories', ...((version?.user_version ?? 0) >= 5 ? ['product_offers', 'app_settings'] : []), ...((version?.user_version ?? 0) >= 6 ? ['price_series', 'price_events'] : [])]) {
+        for (const table of ['products', 'categories', ...((version?.user_version ?? 0) >= 5 ? ['product_offers', 'app_settings'] : []), ...((version?.user_version ?? 0) >= 6 ? ['price_series', 'price_events'] : []), ...((version?.user_version ?? 0) >= 7 ? ['price_alerts','price_alert_state'] : [])]) {
             const original = await source.getFirstAsync<{
                 count: number;
             }>(`SELECT count(*) AS count FROM ${table}`);
@@ -33,7 +33,7 @@ export async function copyVerifiedDatabase(source: Database, driver: SnapshotDri
             if (original?.count !== copied?.count)
                 throw new Error('A cópia do catálogo está incompleta.');
             if ((version?.user_version ?? 0) >= 5) {
-                const order = table === 'app_settings' ? 'key' : 'id';
+                const order = table === 'app_settings' ? 'key' : table==='price_alert_state'?'alert_id':'id';
                 const rows = async (d: Database) => JSON.stringify((await d.getAllAsync<Record<string, unknown>>('SELECT * FROM ' + table + ' ORDER BY ' + order)).map(r => Object.fromEntries(Object.keys(r).sort().map(k => [k, r[k]]))));
                 if (await rows(source) !== await rows(destination))
                     throw Error('O conteúdo da cópia diverge do catálogo.');

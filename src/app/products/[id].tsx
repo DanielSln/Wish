@@ -1,3 +1,4 @@
+import {ProductAlert} from '@/components/price-alert';
 import { PriceHistory } from '@/components/price-history';
 import { useCallback, useState } from 'react';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -107,7 +108,7 @@ export default function ProductDetails() {
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <View style={{ gap: 4 }}>{isHttpUrl(product.original_url) && <Button title="Ver na loja" disabled={locked} onPress={openStore}/>}<Button title={product.status === 'pending' ? 'Marcar como comprado' : 'Reverter para pendente'} variant="secondary" disabled={locked} onPress={toggleStatus} style={{ paddingVertical: 12 }}/></View>
       <View style={styles.divider}/><ProductOffers key={'offers:' + product.id} product={product} disabled={locked}/>
-      <View style={styles.divider}/><PriceHistory product={product}/>{!!product.description && <><View style={styles.divider}/><View style={{ gap: 6 }}><Text accessibilityRole="header" style={[styles.heading, { fontSize: 17 }]}>Descrição</Text><ExpandableText text={product.description}/></View></>}
+      <View style={styles.divider}/><ProductAlert product={product}/><PriceHistory product={product}/>{!!product.description && <><View style={styles.divider}/><View style={{ gap: 6 }}><Text accessibilityRole="header" style={[styles.heading, { fontSize: 17 }]}>Descrição</Text><ExpandableText text={product.description}/></View></>}
       {!!commercial.text && <><View style={styles.divider}/><Disclosure title="Condições da oferta"><ExpandableText text={commercial.text} label="ofertas e condições"/></Disclosure></>}
       {product.desired_price_cents !== null && <><View style={styles.divider}/><Disclosure title="Informações adicionais"><Text style={styles.label}>Preço desejado</Text><Text style={styles.body}>{money(product.desired_price_cents)}</Text></Disclosure></>}
       <View style={styles.divider}/><PersonalNotes onEditingChange={setEditingNotes} key={'notes:' + product.id} value={product.personal_notes} legacy={product.notes} onSave={async (text) => { await repo.savePersonalNotes(product.id, text); setProduct(await repo.get(product.id)); }}/>

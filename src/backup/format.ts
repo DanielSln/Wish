@@ -1,3 +1,4 @@
+import {validateAlerts,alertColumns,alertStateColumns,type PriceAlert,type AlertState} from '../domain/price-alerts.ts';
 import { validateHistory, seriesColumns, eventColumns, type PriceSeries, type PriceEvent } from '../domain/price-history.ts';
 import { imageExtension, isLocalImage, MAX_IMAGE_BYTES, localImagePattern } from '../domain/image-management.ts';
 import type { Product } from '../domain/product.ts';
@@ -14,6 +15,7 @@ export type BackupCategory = {
     deleted_at: string | null;
 };
 export type Catalog = {
+ alerts?:PriceAlert[];alert_states?:AlertState[];
     series?: PriceSeries[];
     events?: PriceEvent[];
     categories: BackupCategory[];
@@ -26,8 +28,8 @@ export type Catalog = {
 };
 export type Manifest = {
     format: 'wish-local-backup';
-    version: 1 | 2;
-    schemaVersion: 5 | 6;
+    version: 1 | 2 | 3;
+    schemaVersion: 5 | 6 | 7;
     createdAt: string;
     catalog: {
         bytes: number;
@@ -94,8 +96,8 @@ function base(row: Record<string, unknown>, columns: readonly string[], ids: Set
 }
 export async function validateCatalog(value: unknown, op: Operation = {}, hash?: (bytes: Uint8Array) => Promise<string>): Promise<Catalog> {
     const v = object(value);
-    const history = Object.hasOwn(v, 'series') || Object.hasOwn(v, 'events');
-    keys(v, history ? ['categories', 'products', 'offers', 'settings', 'series', 'events'] : ['categories', 'products', 'offers', 'settings']);
+    const history = Object.hasOwn(v, 'series') || Object.hasOwn(v, 'events'); const alerts=Object.hasOwn(v,'alerts')||Object.hasOwn(v,'alert_states');
+    keys(v, alerts?['categories','products','offers','settings','series','events','alerts','alert_states']:history ? ['categories', 'products', 'offers', 'settings', 'series', 'events'] : ['categories', 'products', 'offers', 'settings']);
     const categories = rows(v.categories, LIMITS.categories), products = rows(v.products, LIMITS.products), offers = rows(v.offers, LIMITS.offers), settings = rows(v.settings, 1);
     const categoryIds = new Set<string>(), names = new Set<string>(), productIds = new Set<string>(), offerIds = new Set<string>();
     let n = 0;
@@ -135,7 +137,7 @@ export async function validateCatalog(value: unknown, op: Operation = {}, hash?:
             fail('Preferência incompatível.');
     }
     if (history) {
-        const { series: unusedSeries, events: unusedEvents, ...legacy } = v;
+        const { series: unusedSeries, events: unusedEvents, alerts:unusedAlerts,alert_states:unusedStates,...legacy } = v;void unusedAlerts;void unusedStates;
         void unusedSeries;
         void unusedEvents;
         if (new TextEncoder().encode(canonicalCatalog(legacy as unknown as Catalog)).length > LIMITS.catalog)
@@ -148,12 +150,13 @@ export async function validateCatalog(value: unknown, op: Operation = {}, hash?:
             id: string;
             product_id: string;
         }[], hash, op.signal);
+    if(alerts){validateAlerts(v.alerts as PriceAlert[],v.alert_states as AlertState[],products as unknown as {id:string}[],offers as unknown as {id:string;product_id:string}[],v.series as PriceSeries[],v.events as PriceEvent[],op.signal);if(new TextEncoder().encode(canonicalCatalog(v as unknown as Catalog)).length>LIMITS.catalogV2)fail('Catálogo completo excede 16 MiB.');}
     checkCancelled(op);
     return v as unknown as Catalog;
 }
-export function canonicalCatalog(c: Catalog) { return JSON.stringify({ categories: [...c.categories].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(categoryColumns.map(k => [k, r[k]]))), products: [...c.products].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(productColumns.map(k => [k, r[k]]))), offers: [...c.offers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(offerColumns.map(k => [k, r[k]]))), settings: c.settings.map(s => ({ key: s.key, value: s.value })), ...(c.series !== undefined ? { series: [...c.series].sort((a, b) => a.id.localeCompare(b.id)).map(r => Object.fromEntries(seriesColumns.map(k => [k, r[k]]))), events: [...(c.events ?? [])].sort((a, b) => a.id.localeCompare(b.id)).map(r => Object.fromEntries(eventColumns.map(k => [k, r[k]]))) } : {}) }); }
+export function canonicalCatalog(c: Catalog) { return JSON.stringify({ categories: [...c.categories].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(categoryColumns.map(k => [k, r[k]]))), products: [...c.products].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(productColumns.map(k => [k, r[k]]))), offers: [...c.offers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(offerColumns.map(k => [k, r[k]]))), settings: c.settings.map(s => ({ key: s.key, value: s.value })), ...(c.series !== undefined ? { series: [...c.series].sort((a, b) => a.id.localeCompare(b.id)).map(r => Object.fromEntries(seriesColumns.map(k => [k, r[k]]))), events: [...(c.events ?? [])].sort((a, b) => a.id.localeCompare(b.id)).map(r => Object.fromEntries(eventColumns.map(k => [k, r[k]]))) } : {}),...(c.alerts!==undefined?{alerts:[...c.alerts].sort((a,b)=>a.id.localeCompare(b.id)).map(r=>Object.fromEntries(alertColumns.map(k=>[k,r[k]]))),alert_states:[...(c.alert_states??[])].sort((a,b)=>a.alert_id.localeCompare(b.alert_id)).map(r=>Object.fromEntries(alertStateColumns.map(k=>[k,r[k]])))}:{}) }); }
 export function photoReferences(c: Catalog) { return [...new Set(c.products.map(p => p.image_url).filter(isLocalImage))].sort(); }
-export function summary(c: Catalog) { return { pending: c.products.filter(p => !p.deleted_at && p.status === 'pending').length, purchased: c.products.filter(p => !p.deleted_at && p.status === 'purchased').length, categories: c.categories.filter(c => !c.deleted_at).length, offers: c.offers.filter(o => !o.deleted_at).length, photos: photoReferences(c).length, deleted: c.products.filter(p => !!p.deleted_at).length, appearance: c.settings[0]?.value ?? 'system', history: c.events?.length ?? 0, series: c.series?.length ?? 0 }; }
+export function summary(c: Catalog) { return { pending: c.products.filter(p => !p.deleted_at && p.status === 'pending').length, purchased: c.products.filter(p => !p.deleted_at && p.status === 'purchased').length, categories: c.categories.filter(c => !c.deleted_at).length, offers: c.offers.filter(o => !o.deleted_at).length, photos: photoReferences(c).length, deleted: c.products.filter(p => !!p.deleted_at).length, appearance: c.settings[0]?.value ?? 'system', history: c.events?.length ?? 0, series: c.series?.length ?? 0, alerts:c.alerts?.length??0 }; }
 export async function validatePhoto(reference: string, bytes: Uint8Array, hash: Hash) {
     const match = localImagePattern.exec(reference);
     if (!match || bytes.length > MAX_IMAGE_BYTES || imageExtension(bytes) !== match[2] || await hash(bytes) !== match[1])
@@ -162,14 +165,14 @@ export async function validatePhoto(reference: string, bytes: Uint8Array, hash: 
 function validateManifest(v: unknown): Manifest {
     const m = object(v);
     keys(m, ['format', 'version', 'schemaVersion', 'createdAt', 'catalog', 'photos']);
-    if (m.format !== 'wish-local-backup' || !((m.version === 1 && m.schemaVersion === 5) || (m.version === 2 && m.schemaVersion === 6)))
-        fail('Versão de backup incompatível. Use um backup Wish formato 1/v5 ou 2/v6.');
+    if (m.format !== 'wish-local-backup' || !((m.version === 1 && m.schemaVersion === 5) || (m.version === 2 && m.schemaVersion === 6) || (m.version === 3 && m.schemaVersion === 7)))
+        fail('Versão de backup incompatível. Use um backup Wish formato 1/v5, 2/v6 ou 3/v7.');
     if (!date(m.createdAt))
         fail();
     const c = object(m.catalog);
     keys(c, ['bytes', 'sha256']);
     const hash = (s: unknown) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
-    if (!Number.isSafeInteger(c.bytes) || Number(c.bytes) < 2 || Number(c.bytes) > (m.version === 2 ? LIMITS.catalogV2 : LIMITS.catalog) || !hash(c.sha256) || !Array.isArray(m.photos) || m.photos.length > LIMITS.photos)
+    if (!Number.isSafeInteger(c.bytes) || Number(c.bytes) < 2 || Number(c.bytes) > (m.version >= 2 ? LIMITS.catalogV2 : LIMITS.catalog) || !hash(c.sha256) || !Array.isArray(m.photos) || m.photos.length > LIMITS.photos)
         fail();
     const refs = new Set();
     for (const photo of m.photos) {
@@ -217,7 +220,7 @@ export async function planBackup(catalog: Catalog, readPhoto: (ref: string) => P
         photos.push({ reference, bytes: image.length, sha256: await hash(image) });
         await yieldWork();
     }
-    const manifest: Manifest = { format: 'wish-local-backup', version: catalog.series !== undefined ? 2 : 1, schemaVersion: catalog.series !== undefined ? 6 : 5, createdAt: new Date().toISOString(), catalog: { bytes: bytes.length, sha256: await hash(bytes) }, photos };
+    const manifest: Manifest = { format: 'wish-local-backup', version: catalog.alerts!==undefined?3:catalog.series !== undefined ? 2 : 1, schemaVersion: catalog.alerts!==undefined?7:catalog.series !== undefined ? 6 : 5, createdAt: new Date().toISOString(), catalog: { bytes: bytes.length, sha256: await hash(bytes) }, photos };
     const header = new TextEncoder().encode(JSON.stringify(manifest));
     const size = 12 + header.length + 32 + bytes.length + photos.reduce((n, p) => n + p.bytes, 0);
     if (header.length > LIMITS.header || size > LIMITS.total)
@@ -226,7 +229,7 @@ export async function planBackup(catalog: Catalog, readPhoto: (ref: string) => P
 }
 export async function writeBackup(plan: Awaited<ReturnType<typeof planBackup>>, writer: Writer, readPhoto: (ref: string) => Promise<Uint8Array>, hash: Hash, op: Operation = {}) {
     const prefix = new Uint8Array(12);
-    prefix.set(new TextEncoder().encode(plan.manifest.version === 2 ? 'WISHBK02' : 'WISHBK01'));
+    prefix.set(new TextEncoder().encode(plan.manifest.version===3?'WISHBK03':plan.manifest.version===2?'WISHBK02':'WISHBK01'));
     new DataView(prefix.buffer).setUint32(8, plan.header.length, true);
     await write(writer, prefix, op);
     await write(writer, plan.header, op);
@@ -249,7 +252,7 @@ export async function readBackup(reader: Reader, hash: Hash, onPhoto: (ref: stri
         fail('Arquivo vazio, sem tamanho verificável ou maior que 128 MB.');
     const prefix = await exact(reader, 12, op);
     const marker = new TextDecoder().decode(prefix.subarray(0, 8));
-    if (!['WISHBK01', 'WISHBK02'].includes(marker))
+    if (!['WISHBK01', 'WISHBK02','WISHBK03'].includes(marker))
         fail('Este arquivo não é um backup Wish.');
     const size = new DataView(prefix.buffer).getUint32(8, true);
     if (size < 2 || size > LIMITS.header || size + 44 > reader.size)
@@ -265,7 +268,7 @@ export async function readBackup(reader: Reader, hash: Hash, onPhoto: (ref: stri
         fail();
     }
     const manifest = validateManifest(raw);
-    if (marker !== (manifest.version === 2 ? 'WISHBK02' : 'WISHBK01'))
+    if (marker !== (manifest.version===3?'WISHBK03':manifest.version===2?'WISHBK02':'WISHBK01'))
         fail('Identificação do formato divergente.');
     if (44 + size + manifest.catalog.bytes + manifest.photos.reduce((n, p) => n + p.bytes, 0) !== reader.size)
         fail('Backup incompleto ou com conteúdo adicional.');
@@ -280,7 +283,7 @@ export async function readBackup(reader: Reader, hash: Hash, onPhoto: (ref: stri
         fail();
     }
     const catalog = await validateCatalog(value, op, hash);
-    if ((manifest.version === 2) !== (catalog.series !== undefined))
+    if ((manifest.version >= 2) !== (catalog.series !== undefined)||(manifest.version===3)!==(catalog.alerts!==undefined))
         fail('Catálogo incompatível com o formato.');
     const refs = photoReferences(catalog);
     if (refs.length !== manifest.photos.length || refs.some(r => !manifest.photos.some(p => p.reference === r)))

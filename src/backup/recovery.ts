@@ -3,7 +3,7 @@ import { catalogGate } from '../data/catalog-gate.ts';
 import { readCatalog } from './database.ts';
 import { canonicalCatalog, photoReferences, validatePhoto, readBackup, type Reader, type Hash } from './format.ts';
 export type RestoreJournal = {
-    version: 1 | 2;
+    version: 1 | 2 | 3;
     safety: string;
     before: string;
     after: string;
@@ -12,7 +12,7 @@ export function validateJournal(value: unknown): RestoreJournal {
     if (!value || typeof value !== 'object' || Array.isArray(value))
         throw Error('Registro de recuperação inválido.');
     const j = value as Record<string, unknown>;
-    if (Object.keys(j).sort().join() !== 'after,before,safety,version' || ![1, 2].includes(j.version as number) || typeof j.safety !== 'string' || !/^wish-before-restore-[a-f0-9-]{36}\.wishbackup$/.test(j.safety) || ![j.before, j.after].every(x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x)))
+    if (Object.keys(j).sort().join() !== 'after,before,safety,version' || ![1, 2, 3].includes(j.version as number) || typeof j.safety !== 'string' || !/^wish-before-restore-[a-f0-9-]{36}\.wishbackup$/.test(j.safety) || ![j.before, j.after].every(x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x)))
         throw Error('Registro de recuperação inválido.');
     return value as RestoreJournal;
 }
@@ -47,7 +47,7 @@ export async function recoverInterrupted(db: Database, files: {
         if (await files.hash(new TextEncoder().encode(canonicalCatalog(safety.catalog))) !== j.before)
             throw Error('Cópia anterior divergente.');
         const catalog = await readCatalog(db);
-        if ((j.version === 2) !== (catalog.series !== undefined) || (j.version === 2) !== (safety.manifest.version === 2))
+        if ((j.version >= 2) !== (catalog.series !== undefined) || j.version!==safety.manifest.version || (j.version===3)!==(catalog.alerts!==undefined))
             throw Error('Versão do registro de recuperação incompatível.');
         const hash = await files.hash(new TextEncoder().encode(canonicalCatalog(catalog)));
         if (hash !== j.before && hash !== j.after)

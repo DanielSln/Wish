@@ -1,3 +1,4 @@
+import {readCatalog} from '../backup/database.ts';
 import { historyNotifications } from './history-notifications.ts';
 import { catalogGate } from './catalog-gate.ts';
 import type { Database } from './migrations.ts';
@@ -56,7 +57,7 @@ export function withPriceHistory<T extends Base>(db: Database, base: T, uuid: ()
                 const op = { id, hash: signature, index: 0 };
                 result = await work(op);
                 changed = op.index > 0;
-                await budget();
+                await budget(); if(await version()===7)await readCatalog(db);
             }
             await db.execAsync('COMMIT');
         }
@@ -97,33 +98,33 @@ export function withPriceHistory<T extends Base>(db: Database, base: T, uuid: ()
         rows = [await series(p, o, opts, op.id)]; for (const row of rows)
         await append(row, kind, null, opts, op); }
     return { ...base,
-        async save(input: ProductInput, id?: string, opts: CaptureOptions = {}) { if (await version() !== 6)
+        async save(input: ProductInput, id?: string, opts: CaptureOptions = {}) { if ((await version()??0) < 6)
             return base.save(input, id); return transaction(['save', id ?? null, input, opts], opts, async (op) => { const before = id ? await product(id) : null; const effective = before && opts.priceTouched === false ? { ...input, price_cents: before.price_cents } : input; const saved = await base.save(effective, id), after = (await product(saved))!; if (!before && after.price_cents !== null || before && before.price_cents !== after.price_cents) {
             if (after.price_cents === null)
                 await ending(after, null, 'clear', opts, op);
             else
                 await append(await series(after, null, opts, op.id), 'price', after.price_cents, opts, op);
         } return saved; }, async (events) => (await db.getFirstAsync<PriceSeries>('SELECT * FROM price_series WHERE id=?', events[0].series_id))!.product_id); },
-        async saveOffer(productId: string, input: OfferInput, id?: string, opts: CaptureOptions = {}) { if (await version() !== 6)
+        async saveOffer(productId: string, input: OfferInput, id?: string, opts: CaptureOptions = {}) { if ((await version()??0) < 6)
             return base.saveOffer(productId, input, id); return transaction(['offer', productId, id ?? null, input, opts], opts, async (op) => { const before = id ? await offer(id) : null; const effective = before && opts.priceTouched === false ? { ...input, price_cents: before.price_cents } : input; const savedId = await base.saveOffer(productId, effective, id); const after = typeof savedId === 'string' ? await offer(savedId) : null; if (!after)
             throw Error('Oferta não confirmada.'); if (!before || ['store', 'url', 'condition', 'conditional', 'price_cents'].some(k => before[k as keyof Offer] !== after[k as keyof Offer]))
             await append(await series((await product(productId))!, after, opts, op.id), 'price', after.price_cents, opts, op); }, async () => { }); },
-        async removeOffer(productId: string, id: string, opts: CaptureOptions = {}) { if (await version() !== 6)
+        async removeOffer(productId: string, id: string, opts: CaptureOptions = {}) { if ((await version()??0) < 6)
             return base.removeOffer(productId, id); return transaction(['removeOffer', productId, id, opts], opts, async (op) => { const before = await offer(id); await base.removeOffer(productId, id); if (before)
             await ending((await product(productId))!, before, 'offer_removed', opts, op); }, async () => { }); },
-        async remove(id: string, opts: CaptureOptions = {}) { if (await version() !== 6)
+        async remove(id: string, opts: CaptureOptions = {}) { if ((await version()??0) < 6)
             return base.remove(id); return transaction(['remove', id, opts], opts, async (op) => { const before = await product(id); if (!before || before.deleted_at)
             throw Error('Produto não disponível.'); const result = await base.remove(id); await ending(before, null, 'product_removed', opts, op); return result; }, async () => undefined); },
-        history: async (productId: string) => { if (await version() !== 6)
+        history: async (productId: string) => { if ((await version()??0) < 6)
             return { series: [], events: [] }; const series = await db.getAllAsync<PriceSeries>('SELECT * FROM price_series WHERE product_id=? ORDER BY id', productId); const events = await db.getAllAsync<PriceEvent>('SELECT e.* FROM price_events e JOIN price_series s ON s.id=e.series_id WHERE s.product_id=? ORDER BY e.record_order DESC', productId); return { series, events }; },
         historyProduct: product,
         removedHistory: () => db.getAllAsync<Product>('SELECT p.* FROM products p WHERE p.deleted_at IS NOT NULL AND EXISTS(SELECT 1 FROM price_series s WHERE s.product_id=p.id) ORDER BY p.deleted_at DESC,p.id'),
-        async recordPrice(productId: string, offerId: string | null, opts: CaptureOptions) { if (await version() !== 6)
+        async recordPrice(productId: string, offerId: string | null, opts: CaptureOptions) { if ((await version()??0) < 6)
             throw Error('Histórico requer SQLite v6.'); return transaction(['record', productId, offerId, opts], opts, async (op) => { const p = await product(productId), o = offerId ? await offer(offerId) : null; if (!p || p.deleted_at || offerId && (!o || o.deleted_at || o.product_id !== p.id))
             throw Error('Produto/oferta não disponível.'); const value = o?.price_cents ?? p.price_cents; if (value === null)
             throw Error('Não há preço atual para registrar.'); if (opts.expectedPrice !== undefined && opts.expectedPrice !== value)
             throw Error('O preço mudou. Reabra o registro antes de confirmar.'); return append(await series(p, o, opts, op.id), 'price', value, opts, op); }, async (events) => events[0].id); },
-        async voidPrice(productId: string, eventId: string, opts: CaptureOptions = {}) { if (await version() !== 6)
+        async voidPrice(productId: string, eventId: string, opts: CaptureOptions = {}) { if ((await version()??0) < 6)
             throw Error('Histórico requer SQLite v6.'); return transaction(['void', productId, eventId, opts], opts, async (op) => { const e = await db.getFirstAsync<PriceEvent>('SELECT e.* FROM price_events e JOIN price_series s ON s.id=e.series_id WHERE e.id=? AND s.product_id=?', eventId, productId); if (!e || e.kind !== 'price' || await db.getFirstAsync('SELECT id FROM price_events WHERE target_id=?', eventId))
             throw Error('Registro não pode ser anulado.'); const s = (await db.getFirstAsync<PriceSeries>('SELECT * FROM price_series WHERE id=?', e.series_id))!; return append(s, 'void', null, { ...opts, origin: 'manual' }, op, eventId); }, async (events) => events[0].id); },
         validateHistory: async () => { const h = await readHistory(db); await validateHistory(h.series, h.events, await db.getAllAsync('SELECT id FROM products'), await db.getAllAsync('SELECT id,product_id FROM product_offers'), hasher); }

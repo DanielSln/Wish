@@ -1,3 +1,4 @@
+import {migratePriceAlerts} from './alert-migration.ts';
 import type { Database } from './migrations.ts';
 import { migrate } from './migrations.ts';
 import { addHistorySchema } from './history-schema.ts';
@@ -37,10 +38,10 @@ export async function migratePriceHistory(db: Database, files: BackupFiles, snap
 }
 export async function initializeCatalogue(db: Database, files: BackupFiles, snapshots: {
     legacy: () => Promise<string>;
-    history: () => Promise<string>;
+    history: () => Promise<string>; alerts?:()=>Promise<string>;
 }) { const v = (await db.getFirstAsync<{
     user_version: number;
-}>('PRAGMA user_version'))?.user_version ?? 0; if (v > 6)
-    throw Error('Banco criado por versão mais recente do Wish.'); if (v !== 6)
+}>('PRAGMA user_version'))?.user_version ?? 0; if (v > 7)
+    throw Error('Banco criado por versão mais recente do Wish.'); if (v < 6)
     await migrate(db, snapshots.legacy); const recovery = await recoverInterrupted(db, files); if (recovery === 'blocked')
-    return; await migratePriceHistory(db, files, snapshots.history); await readCatalog(db); }
+    return; if(v<7)await migratePriceHistory(db, files, snapshots.history); if(snapshots.alerts)await migratePriceAlerts(db,files,snapshots.alerts); await readCatalog(db); }

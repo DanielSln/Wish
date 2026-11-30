@@ -1,3 +1,4 @@
+import {alertMethods} from './price-alert-store.ts';
 import { withPriceHistory } from './price-history-store.ts';
 import { offerDetails } from '../domain/offer-details.ts';
 import { guardRepository } from './catalog-gate.ts';
@@ -164,5 +165,5 @@ export function createRepository(db: Database, uuid: () => string, now = () => n
         // Tombstones preserve deletions for a future sync adapter. No sync or user data leaves the device.
         remove: (id: string) => { const date = now(); return db.runAsync('UPDATE products SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL', date, date, id); },
     };
-    return guardRepository(db, withPriceHistory(db, repository, uuid, now, hash));
+    return guardRepository(db, {...withPriceHistory(db, repository, uuid, now, hash),...alertMethods(db,uuid,now,hash)});
 }
