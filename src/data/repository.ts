@@ -1,3 +1,4 @@
+import {offerDetails} from '../domain/offer-details.ts';
 import {guardRepository} from './catalog-gate.ts';
 import { validateOffer, type Offer, type OfferInput } from '../domain/offers.ts';
 import type { Database } from './migrations.ts';
@@ -11,6 +12,9 @@ export function createRepository(db: Database, uuid: () => string, now = () => n
     offers: (productId: string) => db.getAllAsync<Offer>('SELECT o.* FROM product_offers o JOIN products p ON p.id=o.product_id WHERE o.product_id=? AND o.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY o.price_cents, o.recorded_at DESC, o.id',productId),
     async saveOffer(productId: string, input: OfferInput, id?: string) {
       validateOffer(input);
+      const rows=await db.getAllAsync<Offer>('SELECT * FROM product_offers WHERE product_id=? AND deleted_at IS NULL',productId);
+      const details=(v:string)=>{const d=offerDetails(v);return JSON.stringify({text:d.text.trim(),shipping:d.shipping,availability:d.availability});};
+      if(rows.some(o=>o.id!==id&&o.store.trim().toLocaleLowerCase('pt-BR')===input.store.trim().toLocaleLowerCase('pt-BR')&&o.price_cents===input.price_cents&&new URL(o.url).href===new URL(input.url).href&&o.conditional===input.conditional&&details(o.condition)===details(input.condition)))throw Error('Esta oferta já está salva. Edite o registro existente.');
       const date=now();
       const values=[input.store.trim(),input.price_cents,input.url,input.condition.trim(),input.conditional,date,date];
       const result = id

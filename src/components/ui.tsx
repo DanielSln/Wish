@@ -25,10 +25,10 @@ export function Button({ title, onPress, disabled, style, variant = 'primary', i
   const { colors: c, styles: s } = useUI();
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.button, variant === 'secondary' && { backgroundColor: c.soft }, variant === 'danger' && { backgroundColor: c.dangerBg }, style, { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, flexShrink: 1 }}>{icon}<Text style={[s.buttonText, { flexShrink: 1, textAlign: 'center' }, variant === 'secondary' && { color: c.text }, variant === 'danger' && { color: c.error }]}>{title}</Text></View></Pressable>;
 }
-export function Chip({ title, active, onPress, color }: { title: string; active?: boolean; color?: string; onPress: () => void }) {
+export function Chip({ title, active, onPress, color, disabled=false }: { title: string; active?: boolean; color?: string; disabled?:boolean; onPress: () => void }) {
   const { colors: c, styles: s } = useUI();
   const webSelection = Platform.OS === 'web' ? { 'aria-pressed': !!active } : {};
-  return <Pressable {...webSelection} accessibilityRole="button" accessibilityState={{ selected: !!active }} onPress={onPress} style={[s.chip, active && { backgroundColor: c.soft, borderColor: c.muted }]}><Text style={{ color: color ?? (active ? c.text : c.muted), fontWeight: active ? '600' : '400' }}>{title}</Text></Pressable>;
+  return <Pressable {...webSelection} accessibilityRole="button" accessibilityState={{ selected: !!active, disabled }} disabled={disabled} onPress={onPress} style={[s.chip, active && { backgroundColor: c.soft, borderColor: c.muted }]}><Text style={{ color: color ?? (active ? c.text : c.muted), fontWeight: active ? '600' : '400' }}>{title}</Text></Pressable>;
 }
 
 export function IconButton({ label, children, onPress, disabled=false, expanded }: { label:string; children:ReactNode; onPress:()=>void; disabled?:boolean; expanded?:boolean }) {
