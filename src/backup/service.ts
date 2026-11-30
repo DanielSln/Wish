@@ -18,38 +18,73 @@ export interface BackupFiles {
     }>;
     checkSpace(bytes: number): Promise<void>;
 }
-export async function withReader<T>(reader: Reader, action: (reader: Reader) => Promise<T>) { try {
-    return await action(reader);
+export async function withReader<T>(reader: Reader, action: (reader: Reader) => Promise<T>) {
+    try {
+        return await action(reader);
+    }
+    finally {
+        await reader.close();
+    }
 }
-finally {
-    await reader.close();
-} }
 export async function exportCatalog(db: Database, files: BackupFiles, destination: () => Promise<{
     writer: Writer;
     reader: () => Promise<Reader>;
-}>, op: Operation = {}) { return catalogGate(db).exclusive('Preparando backup…', async () => { const catalog = await snapshotCatalog(db), plan = await planBackup(catalog, files.readPhoto, files.hash, op); await files.checkSpace(plan.size); checkCancelled(op); const output = await destination(); try {
-    await writeBackup(plan, output.writer, files.readPhoto, files.hash, op);
+}>, op: Operation = {}) {
+    return catalogGate(db).exclusive('Preparando backup…', async () => {
+        const catalog = await snapshotCatalog(db), plan = await planBackup(catalog, files.readPhoto, files.hash, op);
+        await files.checkSpace(plan.size);
+        checkCancelled(op);
+        const output = await destination();
+        try {
+            await writeBackup(plan, output.writer, files.readPhoto, files.hash, op);
+        }
+        finally {
+            await output.writer.close();
+        }
+        op.progress?.('Verificando arquivo salvo…');
+        const checked = await withReader(await output.reader(), r => readBackup(r, files.hash, files.decodePhoto, op));
+        if (JSON.stringify(checked.manifest) !== JSON.stringify(plan.manifest))
+            throw Error('Arquivo salvo não corresponde ao backup.');
+        return { catalog, manifest: plan.manifest };
+    });
 }
-finally {
-    await output.writer.close();
-} op.progress?.('Verificando arquivo salvo…'); const checked = await withReader(await output.reader(), r => readBackup(r, files.hash, files.decodePhoto, op)); if (JSON.stringify(checked.manifest) !== JSON.stringify(plan.manifest))
-    throw Error('Arquivo salvo não corresponde ao backup.'); return { catalog, manifest: plan.manifest }; }); }
-export async function safetyBackup(catalog: Catalog, files: BackupFiles, op: Operation) { const plan = await planBackup(catalog, files.readPhoto, files.hash, op); await files.checkSpace(plan.size * 2); const safety = await files.createSafety(); try {
-    await writeBackup(plan, safety.writer, files.readPhoto, files.hash, op);
+export async function safetyBackup(catalog: Catalog, files: BackupFiles, op: Operation) {
+    const plan = await planBackup(catalog, files.readPhoto, files.hash, op);
+    await files.checkSpace(plan.size * 2);
+    const safety = await files.createSafety();
+    try {
+        await writeBackup(plan, safety.writer, files.readPhoto, files.hash, op);
+    }
+    finally {
+        await safety.writer.close();
+    }
+    const checked = await withReader(await safety.reader(), r => readBackup(r, files.hash, undefined, op));
+    if (JSON.stringify(checked.manifest) !== JSON.stringify(plan.manifest))
+        throw Error('Cópia de segurança não confirmada.');
+    await safety.commit();
+    const persisted = await withReader(await safety.reader(), r => readBackup(r, files.hash, files.decodePhoto, op));
+    if (JSON.stringify(persisted.manifest) !== JSON.stringify(plan.manifest))
+        throw Error('Cópia de segurança persistente não confirmada.');
+    return safety.name;
 }
-finally {
-    await safety.writer.close();
-} const checked = await withReader(await safety.reader(), r => readBackup(r, files.hash, undefined, op)); if (JSON.stringify(checked.manifest) !== JSON.stringify(plan.manifest))
-    throw Error('Cópia de segurança não confirmada.'); await safety.commit(); const persisted = await withReader(await safety.reader(), r => readBackup(r, files.hash, files.decodePhoto, op)); if (JSON.stringify(persisted.manifest) !== JSON.stringify(plan.manifest))
-    throw Error('Cópia de segurança persistente não confirmada.'); return safety.name; }
 // Validate twice and retain an independently verified prestate before replacing rows.
 // Photo references are immutable hashes: install first, never delete existing photos.
-export async function restoreFromStaged(db: Database, files: BackupFiles, open: () => Promise<Reader>, op: Operation = {}, expected?: Manifest) {
+export async function restoreFromStaged(db: Database, files: BackupFiles, open: () => Promise<Reader>, op: Operation = {}, expected?: Manifest, allowHistoryLoss = false) {
     const gate = catalogGate(db);
     return gate.exclusive('Validando backup…', async () => {
         const checked = await withReader(await open(), r => readBackup(r, files.hash, files.decodePhoto, op));
         if (expected && JSON.stringify(checked.manifest) !== JSON.stringify(expected))
             throw Error('O arquivo mudou após a prévia. Selecione novamente.');
+        const schema = (await db.getFirstAsync<{
+            user_version: number;
+        }>('PRAGMA user_version'))?.user_version;
+        if (schema === 5 && checked.manifest.version === 2)
+            throw Error('Este backup requer o Wish com SQLite v6.');
+        if (schema === 6 && checked.manifest.version === 1) {
+            if (!allowHistoryLoss)
+                throw Error('Confirme separadamente: o backup v1 não contém histórico e substituirá o histórico ativo.');
+            checked.catalog = { ...checked.catalog, series: [], events: [] };
+        }
         const before = await snapshotCatalog(db);
         op.progress?.('Criando cópia de segurança…');
         const safety = await safetyBackup(before, files, op);
@@ -60,7 +95,7 @@ export async function restoreFromStaged(db: Database, files: BackupFiles, open: 
         checkCancelled(op);
         op.progress?.('Restaurando catálogo…');
         try {
-            await files.journal.write({ version: 1, safety, before: await files.hash(new TextEncoder().encode(canonicalCatalog(before))), after: await files.hash(new TextEncoder().encode(canonicalCatalog(checked.catalog))) });
+            await files.journal.write({ version: before.series !== undefined ? 2 : 1, safety, before: await files.hash(new TextEncoder().encode(canonicalCatalog(before))), after: await files.hash(new TextEncoder().encode(canonicalCatalog(checked.catalog))) });
             checkCancelled(op);
             await replaceCatalog(db, checked.catalog, op, () => { gate.update({ cancellable: false, message: 'Concluindo restauração…' }); });
             await assertCatalog(db, checked.catalog);

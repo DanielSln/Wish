@@ -1,7 +1,8 @@
+import { validateHistory, seriesColumns, eventColumns, type PriceSeries, type PriceEvent } from '../domain/price-history.ts';
 import { imageExtension, isLocalImage, MAX_IMAGE_BYTES, localImagePattern } from '../domain/image-management.ts';
 import type { Product } from '../domain/product.ts';
 import type { Offer } from '../domain/offers.ts';
-export const LIMITS = { total: 128 * 1024 * 1024, header: 256 * 1024, catalog: 8 * 1024 * 1024, photos: 512, products: 10000, categories: 1000, offers: 20000, chunk: 256 * 1024 } as const;
+export const LIMITS = { total: 128 * 1024 * 1024, header: 256 * 1024, catalog: 8 * 1024 * 1024, catalogV2: 16 * 1024 * 1024, photos: 512, products: 10000, categories: 1000, offers: 20000, chunk: 256 * 1024 } as const;
 export const categoryColumns = ['id', 'name', 'created_at', 'updated_at', 'deleted_at'] as const;
 export const productColumns = ['id', 'name', 'description', 'category_id', 'priority', 'image_url', 'price_cents', 'desired_price_cents', 'store', 'original_url', 'notes', 'personal_notes', 'offer_details', 'status', 'created_at', 'updated_at', 'deleted_at'] as const;
 export const offerColumns = ['id', 'product_id', 'store', 'price_cents', 'url', 'condition', 'conditional', 'recorded_at', 'created_at', 'updated_at', 'deleted_at'] as const;
@@ -13,6 +14,8 @@ export type BackupCategory = {
     deleted_at: string | null;
 };
 export type Catalog = {
+    series?: PriceSeries[];
+    events?: PriceEvent[];
     categories: BackupCategory[];
     products: Omit<Product, 'category_name'>[];
     offers: Offer[];
@@ -23,8 +26,8 @@ export type Catalog = {
 };
 export type Manifest = {
     format: 'wish-local-backup';
-    version: 1;
-    schemaVersion: 5;
+    version: 1 | 2;
+    schemaVersion: 5 | 6;
     createdAt: string;
     catalog: {
         bytes: number;
@@ -50,34 +53,49 @@ export type Operation = {
     signal?: AbortSignal;
     progress?: (message: string) => void;
 };
-const magic = new TextEncoder().encode('WISHBK01');
 function fail(message = 'Backup inválido, incompleto ou incompatível.'): never { throw new Error(message); }
 const object = (v: unknown): Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : fail();
-function keys(v: Record<string, unknown>, allowed: readonly string[]) { if (Object.keys(v).length !== allowed.length || allowed.some(k => !Object.hasOwn(v, k)))
-    fail(); }
+function keys(v: Record<string, unknown>, allowed: readonly string[]) {
+    if (Object.keys(v).length !== allowed.length || allowed.some(k => !Object.hasOwn(v, k)))
+        fail();
+}
 const string = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
 const uuid = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
 const date = (v: unknown) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === (v.includes('.') ? v : v.replace('Z', '.000Z'));
 const cents = (v: unknown, nullable = true, positive = false) => nullable && v === null || typeof v === 'number' && Number.isSafeInteger(v) && v >= (positive ? 1 : 0) && v <= 99999999999;
-function address(v: unknown, max: number) { if (!string(v, max))
-    return false; if (!v)
-    return true; try {
-    const u = new URL(v);
-    return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password;
+function address(v: unknown, max: number) {
+    if (!string(v, max))
+        return false;
+    if (!v)
+        return true;
+    try {
+        const u = new URL(v);
+        return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password;
+    }
+    catch {
+        return false;
+    }
 }
-catch {
-    return false;
-} }
-export function checkCancelled(op: Operation) { if (op.signal?.aborted)
-    throw new Error('Operação cancelada. Seus dados foram preservados.'); }
+export function checkCancelled(op: Operation) {
+    if (op.signal?.aborted)
+        throw new Error('Operação cancelada. Seus dados foram preservados.');
+}
 export const yieldWork = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-function rows(value: unknown, max: number) { if (!Array.isArray(value) || value.length > max)
-    fail('Quantidade de registros acima do limite ou estrutura inválida.'); return value.map(object); }
-function base(row: Record<string, unknown>, columns: readonly string[], ids: Set<string>) { keys(row, columns); if (!uuid(row.id) || ids.has(String(row.id)) || !date(row.created_at) || !date(row.updated_at) || (row.deleted_at !== null && !date(row.deleted_at)))
-    fail('Identificador ou data inválida no backup.'); ids.add(String(row.id)); }
-export async function validateCatalog(value: unknown, op: Operation = {}): Promise<Catalog> {
+function rows(value: unknown, max: number) {
+    if (!Array.isArray(value) || value.length > max)
+        fail('Quantidade de registros acima do limite ou estrutura inválida.');
+    return value.map(object);
+}
+function base(row: Record<string, unknown>, columns: readonly string[], ids: Set<string>) {
+    keys(row, columns);
+    if (!uuid(row.id) || ids.has(String(row.id)) || !date(row.created_at) || !date(row.updated_at) || (row.deleted_at !== null && !date(row.deleted_at)))
+        fail('Identificador ou data inválida no backup.');
+    ids.add(String(row.id));
+}
+export async function validateCatalog(value: unknown, op: Operation = {}, hash?: (bytes: Uint8Array) => Promise<string>): Promise<Catalog> {
     const v = object(value);
-    keys(v, ['categories', 'products', 'offers', 'settings']);
+    const history = Object.hasOwn(v, 'series') || Object.hasOwn(v, 'events');
+    keys(v, history ? ['categories', 'products', 'offers', 'settings', 'series', 'events'] : ['categories', 'products', 'offers', 'settings']);
     const categories = rows(v.categories, LIMITS.categories), products = rows(v.products, LIMITS.products), offers = rows(v.offers, LIMITS.offers), settings = rows(v.settings, 1);
     const categoryIds = new Set<string>(), names = new Set<string>(), productIds = new Set<string>(), offerIds = new Set<string>();
     let n = 0;
@@ -116,25 +134,42 @@ export async function validateCatalog(value: unknown, op: Operation = {}): Promi
         if (s.key !== 'appearance' || typeof s.value !== 'string' || !['system', 'light', 'dark'].includes(s.value))
             fail('Preferência incompatível.');
     }
+    if (history) {
+        const { series: unusedSeries, events: unusedEvents, ...legacy } = v;
+        void unusedSeries;
+        void unusedEvents;
+        if (new TextEncoder().encode(canonicalCatalog(legacy as unknown as Catalog)).length > LIMITS.catalog)
+            fail('Dados do catálogo excedem 8 MiB.');
+    }
+    if (history)
+        await validateHistory(v.series as PriceSeries[], v.events as PriceEvent[], products as unknown as {
+            id: string;
+        }[], offers as unknown as {
+            id: string;
+            product_id: string;
+        }[], hash, op.signal);
     checkCancelled(op);
     return v as unknown as Catalog;
 }
-export function canonicalCatalog(c: Catalog) { return JSON.stringify({ categories: [...c.categories].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(categoryColumns.map(k => [k, r[k]]))), products: [...c.products].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(productColumns.map(k => [k, r[k]]))), offers: [...c.offers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(offerColumns.map(k => [k, r[k]]))), settings: c.settings.map(s => ({ key: s.key, value: s.value })) }); }
+export function canonicalCatalog(c: Catalog) { return JSON.stringify({ categories: [...c.categories].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(categoryColumns.map(k => [k, r[k]]))), products: [...c.products].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(productColumns.map(k => [k, r[k]]))), offers: [...c.offers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(r => Object.fromEntries(offerColumns.map(k => [k, r[k]]))), settings: c.settings.map(s => ({ key: s.key, value: s.value })), ...(c.series !== undefined ? { series: [...c.series].sort((a, b) => a.id.localeCompare(b.id)).map(r => Object.fromEntries(seriesColumns.map(k => [k, r[k]]))), events: [...(c.events ?? [])].sort((a, b) => a.id.localeCompare(b.id)).map(r => Object.fromEntries(eventColumns.map(k => [k, r[k]]))) } : {}) }); }
 export function photoReferences(c: Catalog) { return [...new Set(c.products.map(p => p.image_url).filter(isLocalImage))].sort(); }
-export function summary(c: Catalog) { return { pending: c.products.filter(p => !p.deleted_at && p.status === 'pending').length, purchased: c.products.filter(p => !p.deleted_at && p.status === 'purchased').length, categories: c.categories.filter(c => !c.deleted_at).length, offers: c.offers.filter(o => !o.deleted_at).length, photos: photoReferences(c).length, deleted: c.products.filter(p => !!p.deleted_at).length, appearance: c.settings[0]?.value ?? 'system' }; }
-export async function validatePhoto(reference: string, bytes: Uint8Array, hash: Hash) { const match = localImagePattern.exec(reference); if (!match || bytes.length > MAX_IMAGE_BYTES || imageExtension(bytes) !== match[2] || await hash(bytes) !== match[1])
-    fail('Foto ausente, corrompida ou incompatível com a referência.'); }
+export function summary(c: Catalog) { return { pending: c.products.filter(p => !p.deleted_at && p.status === 'pending').length, purchased: c.products.filter(p => !p.deleted_at && p.status === 'purchased').length, categories: c.categories.filter(c => !c.deleted_at).length, offers: c.offers.filter(o => !o.deleted_at).length, photos: photoReferences(c).length, deleted: c.products.filter(p => !!p.deleted_at).length, appearance: c.settings[0]?.value ?? 'system', history: c.events?.length ?? 0, series: c.series?.length ?? 0 }; }
+export async function validatePhoto(reference: string, bytes: Uint8Array, hash: Hash) {
+    const match = localImagePattern.exec(reference);
+    if (!match || bytes.length > MAX_IMAGE_BYTES || imageExtension(bytes) !== match[2] || await hash(bytes) !== match[1])
+        fail('Foto ausente, corrompida ou incompatível com a referência.');
+}
 function validateManifest(v: unknown): Manifest {
     const m = object(v);
     keys(m, ['format', 'version', 'schemaVersion', 'createdAt', 'catalog', 'photos']);
-    if (m.format !== 'wish-local-backup' || m.version !== 1 || m.schemaVersion !== 5)
-        fail('Versão de backup incompatível. Use um backup Wish formato 1 / SQLite v5.');
+    if (m.format !== 'wish-local-backup' || !((m.version === 1 && m.schemaVersion === 5) || (m.version === 2 && m.schemaVersion === 6)))
+        fail('Versão de backup incompatível. Use um backup Wish formato 1/v5 ou 2/v6.');
     if (!date(m.createdAt))
         fail();
     const c = object(m.catalog);
     keys(c, ['bytes', 'sha256']);
     const hash = (s: unknown) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
-    if (!Number.isSafeInteger(c.bytes) || Number(c.bytes) < 2 || Number(c.bytes) > LIMITS.catalog || !hash(c.sha256) || !Array.isArray(m.photos) || m.photos.length > LIMITS.photos)
+    if (!Number.isSafeInteger(c.bytes) || Number(c.bytes) < 2 || Number(c.bytes) > (m.version === 2 ? LIMITS.catalogV2 : LIMITS.catalog) || !hash(c.sha256) || !Array.isArray(m.photos) || m.photos.length > LIMITS.photos)
         fail();
     const refs = new Set();
     for (const photo of m.photos) {
@@ -146,23 +181,30 @@ function validateManifest(v: unknown): Manifest {
     }
     return m as unknown as Manifest;
 }
-async function exact(reader: Reader, size: number, op: Operation) { const data = new Uint8Array(size); let offset = 0; while (offset < size) {
-    checkCancelled(op);
-    const next = await reader.read(Math.min(LIMITS.chunk, size - offset));
-    if (!next.length || next.length > Math.min(LIMITS.chunk, size - offset))
-        fail();
-    data.set(next, offset);
-    offset += next.length;
-} return data; }
-async function write(writer: Writer, bytes: Uint8Array, op: Operation) { for (let i = 0; i < bytes.length; i += LIMITS.chunk) {
-    checkCancelled(op);
-    await writer.write(bytes.subarray(i, i + LIMITS.chunk));
-} }
+async function exact(reader: Reader, size: number, op: Operation) {
+    const data = new Uint8Array(size);
+    let offset = 0;
+    while (offset < size) {
+        checkCancelled(op);
+        const next = await reader.read(Math.min(LIMITS.chunk, size - offset));
+        if (!next.length || next.length > Math.min(LIMITS.chunk, size - offset))
+            fail();
+        data.set(next, offset);
+        offset += next.length;
+    }
+    return data;
+}
+async function write(writer: Writer, bytes: Uint8Array, op: Operation) {
+    for (let i = 0; i < bytes.length; i += LIMITS.chunk) {
+        checkCancelled(op);
+        await writer.write(bytes.subarray(i, i + LIMITS.chunk));
+    }
+}
 export async function planBackup(catalog: Catalog, readPhoto: (ref: string) => Promise<Uint8Array>, hash: Hash, op: Operation = {}) {
-    await validateCatalog(catalog, op);
+    await validateCatalog(catalog, op, hash);
     const bytes = new TextEncoder().encode(canonicalCatalog(catalog));
-    if (bytes.length > LIMITS.catalog)
-        fail('Catálogo maior que o limite de 8 MB.');
+    if (bytes.length > (catalog.series !== undefined ? LIMITS.catalogV2 : LIMITS.catalog))
+        fail('Catálogo maior que o limite do formato (8 MiB v1, 16 MiB v2).');
     const references = photoReferences(catalog);
     if (references.length > LIMITS.photos)
         fail('Use até 512 fotos locais por backup.');
@@ -175,7 +217,7 @@ export async function planBackup(catalog: Catalog, readPhoto: (ref: string) => P
         photos.push({ reference, bytes: image.length, sha256: await hash(image) });
         await yieldWork();
     }
-    const manifest: Manifest = { format: 'wish-local-backup', version: 1, schemaVersion: 5, createdAt: new Date().toISOString(), catalog: { bytes: bytes.length, sha256: await hash(bytes) }, photos };
+    const manifest: Manifest = { format: 'wish-local-backup', version: catalog.series !== undefined ? 2 : 1, schemaVersion: catalog.series !== undefined ? 6 : 5, createdAt: new Date().toISOString(), catalog: { bytes: bytes.length, sha256: await hash(bytes) }, photos };
     const header = new TextEncoder().encode(JSON.stringify(manifest));
     const size = 12 + header.length + 32 + bytes.length + photos.reduce((n, p) => n + p.bytes, 0);
     if (header.length > LIMITS.header || size > LIMITS.total)
@@ -184,7 +226,7 @@ export async function planBackup(catalog: Catalog, readPhoto: (ref: string) => P
 }
 export async function writeBackup(plan: Awaited<ReturnType<typeof planBackup>>, writer: Writer, readPhoto: (ref: string) => Promise<Uint8Array>, hash: Hash, op: Operation = {}) {
     const prefix = new Uint8Array(12);
-    prefix.set(magic);
+    prefix.set(new TextEncoder().encode(plan.manifest.version === 2 ? 'WISHBK02' : 'WISHBK01'));
     new DataView(prefix.buffer).setUint32(8, plan.header.length, true);
     await write(writer, prefix, op);
     await write(writer, plan.header, op);
@@ -206,7 +248,8 @@ export async function readBackup(reader: Reader, hash: Hash, onPhoto: (ref: stri
     if (!Number.isSafeInteger(reader.size) || reader.size < 46 || reader.size > LIMITS.total)
         fail('Arquivo vazio, sem tamanho verificável ou maior que 128 MB.');
     const prefix = await exact(reader, 12, op);
-    if (!magic.every((v, i) => prefix[i] === v))
+    const marker = new TextDecoder().decode(prefix.subarray(0, 8));
+    if (!['WISHBK01', 'WISHBK02'].includes(marker))
         fail('Este arquivo não é um backup Wish.');
     const size = new DataView(prefix.buffer).getUint32(8, true);
     if (size < 2 || size > LIMITS.header || size + 44 > reader.size)
@@ -222,6 +265,8 @@ export async function readBackup(reader: Reader, hash: Hash, onPhoto: (ref: stri
         fail();
     }
     const manifest = validateManifest(raw);
+    if (marker !== (manifest.version === 2 ? 'WISHBK02' : 'WISHBK01'))
+        fail('Identificação do formato divergente.');
     if (44 + size + manifest.catalog.bytes + manifest.photos.reduce((n, p) => n + p.bytes, 0) !== reader.size)
         fail('Backup incompleto ou com conteúdo adicional.');
     const data = await exact(reader, manifest.catalog.bytes, op);
@@ -234,7 +279,9 @@ export async function readBackup(reader: Reader, hash: Hash, onPhoto: (ref: stri
     catch {
         fail();
     }
-    const catalog = await validateCatalog(value, op);
+    const catalog = await validateCatalog(value, op, hash);
+    if ((manifest.version === 2) !== (catalog.series !== undefined))
+        fail('Catálogo incompatível com o formato.');
     const refs = photoReferences(catalog);
     if (refs.length !== manifest.photos.length || refs.some(r => !manifest.photos.some(p => p.reference === r)))
         fail('Referências de fotos incompletas.');
