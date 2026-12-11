@@ -1,0 +1,13 @@
+import type { Database } from './migrations.ts';
+export async function addAlertSchema(db: Database) {
+    await db.execAsync(`
+CREATE TABLE price_alerts(id TEXT PRIMARY KEY NOT NULL,product_id TEXT NOT NULL UNIQUE REFERENCES products(id),target_cents INTEGER NOT NULL CHECK(typeof(target_cents)='integer' AND target_cents>0 AND target_cents<=99999999999),enabled INTEGER NOT NULL CHECK(enabled IN(0,1)),source TEXT NOT NULL CHECK(source IN('offers','reference')),allow_common INTEGER NOT NULL CHECK(allow_common IN(0,1)),allow_pix INTEGER NOT NULL CHECK(allow_pix IN(0,1)),allow_coupon INTEGER NOT NULL CHECK(allow_coupon IN(0,1)),allow_pix_coupon INTEGER NOT NULL CHECK(allow_pix_coupon IN(0,1)),allow_other INTEGER NOT NULL CHECK(allow_other IN(0,1)),shipping_policy TEXT NOT NULL CHECK(shipping_policy IN('product','total')),revision INTEGER NOT NULL CHECK(revision>0),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT,CHECK(allow_common+allow_pix+allow_coupon+allow_pix_coupon+allow_other>0));
+CREATE TABLE price_alert_state(alert_id TEXT PRIMARY KEY NOT NULL REFERENCES price_alerts(id),policy_revision INTEGER NOT NULL CHECK(policy_revision>0),rule_version INTEGER NOT NULL CHECK(rule_version=1),status TEXT NOT NULL CHECK(status IN('pending','disabled','suspended','no_offer','above','reached')),offer_id TEXT REFERENCES product_offers(id),series_id TEXT REFERENCES price_series(id),event_id TEXT REFERENCES price_events(id),candidate_cents INTEGER CHECK(candidate_cents IS NULL OR (typeof(candidate_cents)='integer' AND candidate_cents>=0 AND candidate_cents<=99999999999)),fingerprint TEXT,acknowledged_fingerprint TEXT,pending INTEGER NOT NULL CHECK(pending IN(0,1)),dirty INTEGER NOT NULL CHECK(dirty IN(0,1)),silent INTEGER NOT NULL CHECK(silent IN(0,1)),evaluated_at TEXT);
+CREATE INDEX price_alerts_enabled ON price_alerts(enabled,product_id);
+CREATE TRIGGER alert_product_change AFTER UPDATE OF price_cents,name,store,original_url,status,deleted_at ON products BEGIN UPDATE price_alert_state SET dirty=1 WHERE alert_id IN(SELECT id FROM price_alerts WHERE product_id=NEW.id); END;
+CREATE TRIGGER alert_offer_change AFTER UPDATE ON product_offers BEGIN UPDATE price_alert_state SET dirty=1 WHERE alert_id IN(SELECT id FROM price_alerts WHERE product_id=NEW.product_id); END;
+CREATE TRIGGER alert_offer_create AFTER INSERT ON product_offers BEGIN UPDATE price_alert_state SET dirty=1 WHERE alert_id IN(SELECT id FROM price_alerts WHERE product_id=NEW.product_id); END;
+CREATE TRIGGER alert_observation AFTER INSERT ON price_events BEGIN UPDATE price_alert_state SET dirty=1 WHERE alert_id IN(SELECT a.id FROM price_alerts a JOIN price_series s ON s.product_id=a.product_id WHERE s.id=NEW.series_id); END;
+PRAGMA user_version=7;
+`);
+}
