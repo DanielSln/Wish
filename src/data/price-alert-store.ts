@@ -38,19 +38,23 @@ catch (e) {
 } }
 export async function reconcileAlertRows(db: Database, hash: Hash, now: () => string, productId?: string, force = false) {
     const alerts = await db.getAllAsync<PriceAlert>('SELECT * FROM price_alerts' + (productId ? ' WHERE product_id=?' : ''), ...(productId ? [productId] : []));
+    const states=new Map((await db.getAllAsync<AlertState>('SELECT s.* FROM price_alert_state s JOIN price_alerts a ON a.id=s.alert_id'+(productId?' WHERE a.product_id=?':''),...(productId?[productId]:[]))).map(s=>[s.alert_id,s]));
     const time = now();
     if (!historyDate(time))
         throw Error('Data do alerta inválida.');
     for (const a of alerts) {
-        const old = await db.getFirstAsync<AlertState>('SELECT * FROM price_alert_state WHERE alert_id=?', a.id);
+        const old=states.get(a.id);
         if (!old)
             throw Error('Estado do alerta ausente.');
+        // A clean disabled policy has no candidate to refresh; retain acknowledgement.
+        if(!old.dirty&&!old.silent&&old.policy_revision===a.revision&&old.status==='disabled'&&(!a.enabled||a.deleted_at))continue;
         if (!force && !old.dirty)
             continue;
         const p = await db.getFirstAsync<Product>('SELECT * FROM products WHERE id=?', a.product_id);
         if (!p)
             throw Error('Desejo do alerta ausente.');
-        const offers = await db.getAllAsync<Offer>('SELECT * FROM product_offers WHERE product_id=?', p.id), series = await db.getAllAsync<PriceSeries>('SELECT * FROM price_series WHERE product_id=?', p.id), events = await db.getAllAsync<PriceEvent>('SELECT e.* FROM price_events e JOIN price_series s ON s.id=e.series_id WHERE s.product_id=?', p.id);
+        const eligible=!!a.enabled&&!a.deleted_at&&!p.deleted_at&&p.status==='pending';
+        const offers = eligible?await db.getAllAsync<Offer>('SELECT * FROM product_offers WHERE product_id=?', p.id):[], series = eligible?await db.getAllAsync<PriceSeries>('SELECT * FROM price_series WHERE product_id=?', p.id):[], events = eligible?await db.getAllAsync<PriceEvent>('SELECT e.* FROM price_events e JOIN price_series s ON s.id=e.series_id WHERE s.product_id=?', p.id):[];
         const candidate = a.enabled && !a.deleted_at && !p.deleted_at && p.status === 'pending' ? alertCandidates(a, p, offers, series, events)[0] : undefined;
         const fingerprint = candidate ? await hash(new TextEncoder().encode(candidateSemantic(a, candidate))) : null, status = !a.enabled || a.deleted_at ? 'disabled' : p.deleted_at || p.status === 'purchased' ? 'suspended' : !candidate ? 'no_offer' : candidate.value <= a.target_cents ? 'reached' : 'above', ack = old.silent && fingerprint ? fingerprint : old.acknowledged_fingerprint;
         const state: AlertState = { alert_id: a.id, policy_revision: a.revision, rule_version: 1, status, offer_id: candidate?.offer?.id ?? null, series_id: candidate?.series.id ?? null, event_id: candidate?.event.id ?? null, candidate_cents: candidate?.value ?? null, fingerprint, acknowledged_fingerprint: ack, pending: status === 'reached' && fingerprint !== ack ? 1 : 0, dirty: 0, silent: 0, evaluated_at: time };

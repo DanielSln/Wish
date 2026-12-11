@@ -42,6 +42,10 @@ export async function initializeCatalogue(db: Database, files: BackupFiles, snap
 }) { const v = (await db.getFirstAsync<{
     user_version: number;
 }>('PRAGMA user_version'))?.user_version ?? 0; if (v > 7)
-    throw Error('Banco criado por versão mais recente do Wish.'); if (v < 6)
+    throw Error('Banco criado por versão mais recente do Wish.');
+    // Connection settings must also be applied when no migration is needed.
+    await db.execAsync('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
+    if((await db.getFirstAsync<{foreign_keys:number}>('PRAGMA foreign_keys'))?.foreign_keys!==1)throw Error('Não foi possível ativar a integridade de referências do catálogo.');
+    if (v < 6)
     await migrate(db, snapshots.legacy); const recovery = await recoverInterrupted(db, files); if (recovery === 'blocked')
     return; if(v<7)await migratePriceHistory(db, files, snapshots.history); if(snapshots.alerts)await migratePriceAlerts(db,files,snapshots.alerts); await readCatalog(db); }
