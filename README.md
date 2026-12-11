@@ -1,5 +1,7 @@
 # Wish
 
+**Fase 13.0 — Auditoria final:** correções de inicialização/FKs, reconciliação de alertas, identificação do esquema e texto de categoria, sem nova migração. **Preparação de APK bloqueada por dependências vulneráveis aguardando manutenção autorizada.** [Parecer, riscos, medições e checklist](docs/PHASE-13-0-FINAL-REVIEW.md). SQLite v7, backup v3 e versionCode 6 preservados; nenhuma APK nova.
+
 **Fase 12.1 — Alertas locais:** alvo explícito independente do preço desejado, ofertas/referência opt-in, condições e frete separados, reconhecimento persistente. SQLite v7/backup v3, com leitores v1/v2. [Contrato, testes, capturas e checklist Android isolado](docs/PHASE-12-1-LOCAL-ALERTS.md). Sem monitoramento externo, push ou nova APK. **Migração e backup Android físicos pendentes; não abrir catálogo real via Expo Go.**
 
 **Fase 11.1 — Histórico de preços:** SQLite v6 aditivo, eventos transacionais e backup v2 completo com leitura/restauração v1 e confirmação adicional. [Contrato, testes, limites e checklist Android isolado](docs/PHASE-11-1-PRICE-HISTORY.md). Sem backfill, pesquisas externas ou APK nova. **Não abrir o catálogo real por Expo Go para testar esta migração; validação física v5→v6→v7 pendente.**
@@ -24,12 +26,13 @@ Aplicativo pessoal de lista de desejos com React Native, Expo SDK 58, TypeScript
 | Fase 11.1 — histórico persistente | Implementado e validado localmente; SQLite v6/backup v2. Testes físicos da migração e backup continuam pendentes. |
 | Fase 12.0 — auditoria de alertas | Diagnóstico preservado; migração/backup autorizados expressamente na Fase 12.1. |
 | Fase 12.1 — alertas locais | SQLite v7/backup v3 implementados e validados localmente; 625 testes Node/runtime e 20 suítes web. Validação física pendente. |
+| Fase 13.0 — auditoria final | Bloqueio de segurança das dependências; correções locais sem novo esquema. Aguardar autorização da manutenção antes de preparar APK. |
 | APK v7 | Preparação documental da Fase 9.1 preservada; compilação **adiada pelo proprietário**. Sem mudança de versionCode 6. |
 | Correção emergencial | Nenhuma identificada no retorno físico informado. |
 | Gateway / SerpApi | Experimentos preservados, **NO-GO** para implantação; integração suspensa. |
 | Supabase / PR #5 | Separado e adiado; sem integração nesta fase. |
 | Migração histórica SQLite v4→v5 | Continua sem validação física registrada. |
-| Próxima fase, nova build ou merge | **Aguardar autorização explícita** após a entrega da Fase 12.1; próxima fase não iniciada. |
+| Próxima fase, nova build ou merge | **Aguardar autorização explícita** após a entrega da Fase 13.0 e resolução do bloqueio; próxima fase não iniciada. |
 
 ## Executar no Android com Expo Go
 
